@@ -6,6 +6,13 @@ import '../auth/auth_service.dart';
 import '../theme/beacon_theme.dart';
 import 'trip_service.dart';
 
+SafePlaceCategory _safePlaceCategory(String value) {
+  for (final category in SafePlaceCategory.values) {
+    if (category.name == value) return category;
+  }
+  return SafePlaceCategory.other;
+}
+
 class FamilyContact {
   const FamilyContact({
     required this.id,
@@ -239,6 +246,8 @@ class FamilyInvitation {
 class UserSettings {
   const UserSettings({
     this.trackingEnabled = false,
+    this.automaticTracking = false,
+    this.automaticTrackingResumeAt,
     this.approximateLocation = false,
     this.familySharing = false,
     this.notifications = true,
@@ -246,6 +255,8 @@ class UserSettings {
   });
 
   final bool trackingEnabled;
+  final bool automaticTracking;
+  final DateTime? automaticTrackingResumeAt;
   final bool approximateLocation;
   final bool familySharing;
   final bool notifications;
@@ -255,6 +266,9 @@ class UserSettings {
     final map = data ?? const <String, dynamic>{};
     return UserSettings(
       trackingEnabled: map['trackingEnabled'] as bool? ?? false,
+      automaticTracking: map['automaticTracking'] as bool? ?? false,
+      automaticTrackingResumeAt:
+          (map['automaticTrackingResumeAt'] as Timestamp?)?.toDate(),
       approximateLocation: map['approximateLocation'] as bool? ?? false,
       familySharing: map['familySharing'] as bool? ?? false,
       notifications: map['notifications'] as bool? ?? true,
@@ -266,6 +280,9 @@ class UserSettings {
 
   UserSettings copyWith({
     bool? trackingEnabled,
+    bool? automaticTracking,
+    DateTime? automaticTrackingResumeAt,
+    bool clearAutomaticTrackingResumeAt = false,
     bool? approximateLocation,
     bool? familySharing,
     bool? notifications,
@@ -273,6 +290,10 @@ class UserSettings {
   }) {
     return UserSettings(
       trackingEnabled: trackingEnabled ?? this.trackingEnabled,
+      automaticTracking: automaticTracking ?? this.automaticTracking,
+      automaticTrackingResumeAt: clearAutomaticTrackingResumeAt
+          ? null
+          : automaticTrackingResumeAt ?? this.automaticTrackingResumeAt,
       approximateLocation: approximateLocation ?? this.approximateLocation,
       familySharing: familySharing ?? this.familySharing,
       notifications: notifications ?? this.notifications,
@@ -282,6 +303,10 @@ class UserSettings {
 
   Map<String, dynamic> toMap() => {
         'trackingEnabled': trackingEnabled,
+        'automaticTracking': automaticTracking,
+        'automaticTrackingResumeAt': automaticTrackingResumeAt == null
+            ? null
+            : Timestamp.fromDate(automaticTrackingResumeAt!),
         'approximateLocation': approximateLocation,
         'familySharing': familySharing,
         'notifications': notifications,
@@ -770,11 +795,43 @@ class FirestoreService {
                 latitude: (data['latitude'] as num?)?.toDouble() ?? 0,
                 longitude: (data['longitude'] as num?)?.toDouble() ?? 0,
                 radiusMeters: (data['radiusMeters'] as num?)?.toDouble() ?? 150,
+                category:
+                    _safePlaceCategory(data['category'] as String? ?? 'other'),
                 totalVisitSeconds:
                     (data['totalVisitSeconds'] as num?)?.toInt() ?? 0,
                 lastVisitSeconds:
                     (data['lastVisitSeconds'] as num?)?.toInt() ?? 0,
                 lastVisitedAt: (data['lastVisitedAt'] as Timestamp?)?.toDate(),
+              );
+            }).toList());
+  }
+
+  Stream<List<SafePlaceVisit>> watchSafePlaceVisits(String uid) {
+    final firestore = _ensureReady();
+    if (firestore == null) return Stream.value(const []);
+
+    return firestore
+        .collection('users')
+        .doc(uid)
+        .collection('safePlaceVisits')
+        .orderBy('startedAt', descending: true)
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map((document) {
+              final data = document.data();
+              return SafePlaceVisit(
+                id: document.id,
+                placeId: data['placeId'] as String? ?? '',
+                placeName: data['placeName'] as String? ?? 'Safe place',
+                startedAt: (data['startedAt'] as Timestamp).toDate(),
+                endedAt: (data['endedAt'] as Timestamp).toDate(),
+                durationSeconds:
+                    (data['durationSeconds'] as num?)?.toInt() ?? 0,
+                category: _safePlaceCategory(
+                  data['category'] as String? ?? 'other',
+                ),
+                latitude: (data['latitude'] as num?)?.toDouble(),
+                longitude: (data['longitude'] as num?)?.toDouble(),
+                radiusMeters: (data['radiusMeters'] as num?)?.toDouble(),
               );
             }).toList());
   }
@@ -793,6 +850,7 @@ class FirestoreService {
         'latitude': place.latitude,
         'longitude': place.longitude,
         'radiusMeters': place.radiusMeters,
+        'category': place.category.name,
         'totalVisitSeconds': place.totalVisitSeconds,
         'lastVisitSeconds': place.lastVisitSeconds,
         'lastVisitedAt': place.lastVisitedAt == null
@@ -806,23 +864,45 @@ class FirestoreService {
   Future<void> recordSafePlaceVisit({
     required String userId,
     required String placeId,
+    required String placeName,
     required int visitSeconds,
-    required DateTime visitedAt,
+    required DateTime startedAt,
+    required DateTime endedAt,
+    SafePlaceCategory category = SafePlaceCategory.other,
+    double? latitude,
+    double? longitude,
+    double? radiusMeters,
   }) async {
     if (visitSeconds <= 0) return;
     final firestore = _ensureReady();
     if (firestore == null) throw StateError('Firestore is not initialized.');
     await _retryUnavailable(
-      () => firestore
-          .collection('users')
-          .doc(userId)
-          .collection('safePlaces')
-          .doc(placeId)
-          .update({
-        'totalVisitSeconds': FieldValue.increment(visitSeconds),
-        'lastVisitSeconds': visitSeconds,
-        'lastVisitedAt': Timestamp.fromDate(visitedAt),
-      }),
+      () {
+        final user = firestore.collection('users').doc(userId);
+        final placeRef = user.collection('safePlaces').doc(placeId);
+        final visitRef = user.collection('safePlaceVisits').doc();
+        return firestore.runTransaction((transaction) async {
+          final placeSnapshot = await transaction.get(placeRef);
+          if (placeSnapshot.exists) {
+            transaction.update(placeRef, {
+              'totalVisitSeconds': FieldValue.increment(visitSeconds),
+              'lastVisitSeconds': visitSeconds,
+              'lastVisitedAt': Timestamp.fromDate(endedAt),
+            });
+          }
+          transaction.set(visitRef, {
+            'placeId': placeId,
+            'placeName': placeName,
+            'startedAt': Timestamp.fromDate(startedAt),
+            'endedAt': Timestamp.fromDate(endedAt),
+            'durationSeconds': visitSeconds,
+            'category': category.name,
+            'latitude': latitude,
+            'longitude': longitude,
+            'radiusMeters': radiusMeters,
+          });
+        });
+      },
     );
   }
 
@@ -1230,6 +1310,8 @@ class FirestoreService {
             latitude: (point['lat'] as num).toDouble(),
             longitude: (point['lng'] as num).toDouble(),
             segmentStart: point['segmentStart'] as bool? ?? entry.key == 0,
+            accuracyMeters: (point['accuracyMeters'] as num?)?.toDouble(),
+            speedKmh: (point['speedKmh'] as num?)?.toDouble(),
           );
         }).toList();
 
@@ -1242,6 +1324,16 @@ class FirestoreService {
           averageSpeedKmh: (data['averageSpeedKmh'] as num?)?.toDouble() ?? 0,
           name: data['name'] as String?,
           movingSeconds: (data['movingSeconds'] as num?)?.toDouble(),
+          maxCarSpeedKmh: (data['maxCarSpeedKmh'] as num?)?.toDouble() ??
+              points.fold<double>(
+                0,
+                (maximum, point) =>
+                    point.speedKmh != null &&
+                            point.speedKmh! >= 18 &&
+                            point.speedKmh! > maximum
+                        ? point.speedKmh!
+                        : maximum,
+              ),
         );
       }).toList();
     } on FirebaseException catch (error) {
@@ -1278,6 +1370,8 @@ class FirestoreService {
                   longitude: (point['lng'] as num).toDouble(),
                   segmentStart:
                       point['segmentStart'] as bool? ?? entry.key == 0,
+                  accuracyMeters: (point['accuracyMeters'] as num?)?.toDouble(),
+                  speedKmh: (point['speedKmh'] as num?)?.toDouble(),
                 );
               }).toList();
 
@@ -1292,6 +1386,17 @@ class FirestoreService {
                     (data['averageSpeedKmh'] as num?)?.toDouble() ?? 0,
                 name: data['name'] as String?,
                 movingSeconds: (data['movingSeconds'] as num?)?.toDouble(),
+                maxCarSpeedKmh:
+                    (data['maxCarSpeedKmh'] as num?)?.toDouble() ??
+                        points.fold<double>(
+                          0,
+                          (maximum, point) =>
+                              point.speedKmh != null &&
+                                      point.speedKmh! >= 18 &&
+                                      point.speedKmh! > maximum
+                                  ? point.speedKmh!
+                                  : maximum,
+                        ),
               );
             }).toList());
   }
@@ -1302,13 +1407,12 @@ class FirestoreService {
       final firestore = _ensureReady();
       if (firestore == null) {
         status.value = 'Trip not saved: Firestore not initialized';
-        debugPrint('Firestore not initialized; skipping trip save.');
-        return;
+        throw StateError('Firestore is not initialized.');
       }
 
-      final batch = firestore.batch();
-      final tripRef = firestore.collection('trips').doc();
-      batch.set(tripRef, {
+      final tripRef = firestore.collection('trips').doc('${uid}_${trip.id}');
+      final statsRef = firestore.collection('activityStats').doc(uid);
+      final tripData = {
         'uid': uid,
         'startedAt': Timestamp.fromDate(trip.startedAt),
         'endedAt': Timestamp.fromDate(trip.endedAt),
@@ -1316,36 +1420,50 @@ class FirestoreService {
         'averageSpeedKmh': trip.averageSpeedKmh,
         'name': trip.name,
         'movingSeconds': trip.movingSeconds,
+        'maxCarSpeedKmh': trip.maxCarSpeedKmh,
         'points': trip.points
             .map(
               (point) => {
                 'lat': point.latitude,
                 'lng': point.longitude,
                 'segmentStart': point.segmentStart,
+                'accuracyMeters': point.accuracyMeters,
+                'speedKmh': point.speedKmh,
               },
             )
             .toList(),
         'createdAt': FieldValue.serverTimestamp(),
-      });
-      batch.set(
-          firestore.collection('activityStats').doc(uid),
-          {
-            'tripCount': FieldValue.increment(1),
-            'distanceMeters': FieldValue.increment(trip.distanceMeters),
-            'movingMinutes': FieldValue.increment(trip.totalMinutes.round()),
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true));
-      await _retryUnavailable(batch.commit);
+      };
+      await _retryUnavailable(
+          () => firestore.runTransaction((transaction) async {
+                if ((await transaction.get(tripRef)).exists) return;
+                transaction.set(tripRef, tripData);
+                transaction.set(
+                  statsRef,
+                  {
+                    'tripCount': FieldValue.increment(1),
+                    'distanceMeters': FieldValue.increment(trip.distanceMeters),
+                    'movingMinutes':
+                        FieldValue.increment(trip.totalMinutes.round()),
+                    'updatedAt': FieldValue.serverTimestamp(),
+                  },
+                  SetOptions(merge: true),
+                );
+              }));
 
       status.value = 'Trip saved to Firestore';
       debugPrint('Saved trip for $uid');
     } on FirebaseException catch (error) {
       status.value = 'Trip save failed: $error';
       debugPrint('Failed to save trip: $error');
+      rethrow;
     } on PlatformException catch (error) {
       status.value = 'Trip save failed: $error';
       debugPrint('Failed to save trip (platform): $error');
+      rethrow;
+    } catch (error) {
+      status.value = 'Trip save failed: $error';
+      rethrow;
     }
   }
 }

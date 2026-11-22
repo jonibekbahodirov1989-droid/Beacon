@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:beacon/auth/auth_service.dart';
 import 'package:beacon/main.dart';
@@ -28,17 +29,23 @@ import 'package:beacon/services/location_service.dart';
 import 'package:beacon/services/trip_service.dart';
 import 'package:beacon/theme/beacon_theme.dart';
 
-Position _gpsPosition(double latitude, double longitude, DateTime timestamp) =>
+Position _gpsPosition(
+  double latitude,
+  double longitude,
+  DateTime timestamp, {
+  double accuracy = 5,
+  double speed = 0,
+}) =>
     Position(
       latitude: latitude,
       longitude: longitude,
       timestamp: timestamp,
-      accuracy: 5,
+      accuracy: accuracy,
       altitude: 0,
       altitudeAccuracy: 0,
       heading: 0,
       headingAccuracy: 0,
-      speed: 0,
+      speed: speed,
       speedAccuracy: 0,
     );
 
@@ -67,6 +74,79 @@ void main() {
       name: place.name,
     );
     expect(trip?.title, 'Home');
+  });
+
+  test('safe-place visit history splits duration across date boundaries', () {
+    final visit = SafePlaceVisit(
+      id: 'visit',
+      placeId: 'home',
+      placeName: 'Home',
+      startedAt: DateTime.utc(2026, 11, 4, 23, 30),
+      endedAt: DateTime.utc(2026, 11, 5, 0, 30),
+      durationSeconds: 3600,
+    );
+
+    expect(
+      visit.secondsOverlapping(
+        DateTime.utc(2026, 11, 4),
+        DateTime.utc(2026, 11, 5),
+      ),
+      1800,
+    );
+    expect(
+      visit.secondsOverlapping(
+        DateTime.utc(2026, 11, 5),
+        DateTime.utc(2026, 11, 6),
+      ),
+      1800,
+    );
+  });
+
+  test('trip records its maximum car speed from reliable GPS points', () {
+    final start = DateTime.utc(2026, 11, 5, 10);
+    final trip = TripService().recordTripFromPositions([
+      _gpsPosition(41.3, 69.2, start),
+      _gpsPosition(41.301, 69.2, start.add(const Duration(seconds: 10))),
+    ])!;
+
+    expect(trip.maxCarSpeedKmh, greaterThan(18));
+    expect(trip.points.last.speedKmh, closeTo(trip.maxCarSpeedKmh, 0.1));
+  });
+
+  test('unknown stops use a rounded 100m zone and 10 minute confirmation', () {
+    const latitude = 41.3;
+    const longitude = 69.2;
+    final center = TripService.roundedPlaceCenter(latitude, longitude);
+
+    expect(
+      Geolocator.distanceBetween(
+        latitude,
+        longitude,
+        center.latitude,
+        center.longitude,
+      ),
+      lessThanOrEqualTo(72),
+    );
+    expect(TripService.unknownStopRadiusMeters, 100);
+    expect(TripService.unknownStopConfirmationDuration.inMinutes, 10);
+  });
+
+  test('automatic tracking can persist and clear its next resume time', () {
+    final resumeAt = DateTime(2026, 11, 6);
+    final settings = UserSettings.fromMap(
+      UserSettings(
+        automaticTracking: true,
+        automaticTrackingResumeAt: resumeAt,
+      ).toMap(),
+    );
+
+    expect(settings.automaticTrackingResumeAt, resumeAt);
+    expect(
+      settings
+          .copyWith(clearAutomaticTrackingResumeAt: true)
+          .automaticTrackingResumeAt,
+      isNull,
+    );
   });
 
   test('heatmap uses only trip points in the selected time window', () {
@@ -99,7 +179,111 @@ void main() {
 
     expect(points, hasLength(2));
     expect(
-        points.any((point) => point.point == const LatLng(41.3, 69.2)), isTrue);
+      points.any(
+        (point) =>
+            const Distance().as(
+              LengthUnit.Meter,
+              const LatLng(41.3, 69.2),
+              point.point,
+            ) <
+            MapPage.heatmapCellRadiusMeters,
+      ),
+      isTrue,
+    );
+  });
+
+  test('heatmap uses meter-scale cells and counts distinct trips', () {
+    final now = DateTime(2026, 10, 17);
+    final trips = [
+      for (final id in ['first', 'second'])
+        TripEntry(
+          id: id,
+          startedAt: now,
+          endedAt: now,
+          points: const [
+            TripLocation(
+              latitude: 41.3005,
+              longitude: 69.2005,
+              segmentStart: true,
+            ),
+            TripLocation(latitude: 41.30051, longitude: 69.20051),
+            TripLocation(latitude: 41.30052, longitude: 69.20052),
+          ],
+          distanceMeters: 100,
+          averageSpeedKmh: 3,
+        ),
+    ];
+
+    final points = MapPage.heatmapPoints(
+      trips,
+      now: now,
+      window: HeatmapWindow.all,
+    );
+
+    expect(points, hasLength(1));
+    expect(points.single.weight, 2);
+    expect(
+      const Distance().as(
+        LengthUnit.Meter,
+        const LatLng(41.3005, 69.2005),
+        points.single.point,
+      ),
+      lessThan(MapPage.heatmapCellRadiusMeters),
+    );
+    expect(MapPage.heatmapCellVertices(points.single.point), hasLength(6));
+  });
+
+  test('heatmap ignores inaccurate fixes and isolated GPS samples', () {
+    final now = DateTime(2026, 10, 17);
+    final points = MapPage.heatmapPoints(
+      [
+        TripEntry(
+          id: 'good',
+          startedAt: now,
+          endedAt: now,
+          points: const [
+            TripLocation(
+              latitude: 41.3,
+              longitude: 69.2,
+              segmentStart: true,
+              accuracyMeters: 8,
+            ),
+            TripLocation(
+              latitude: 41.3001,
+              longitude: 69.2001,
+              accuracyMeters: 10,
+            ),
+            TripLocation(
+              latitude: 41.31,
+              longitude: 69.21,
+              segmentStart: true,
+              accuracyMeters: 80,
+            ),
+          ],
+          distanceMeters: 100,
+          averageSpeedKmh: 3,
+        ),
+        TripEntry(
+          id: 'single-fix',
+          startedAt: now,
+          endedAt: now,
+          points: const [
+            TripLocation(
+              latitude: 41.4,
+              longitude: 69.3,
+              segmentStart: true,
+            ),
+          ],
+          distanceMeters: 0,
+          averageSpeedKmh: 0,
+        ),
+      ],
+      now: now,
+      window: HeatmapWindow.all,
+    );
+
+    expect(points, hasLength(1));
+    expect(points.single.weight, 1);
   });
 
   test('tracking trace filters GPS noise and keeps newest path points', () {
@@ -117,6 +301,33 @@ void main() {
     expect(tooClose, hasLength(1));
     expect(moved, hasLength(2));
     expect(moved.last, const LatLng(41.301, 69.201));
+  });
+
+  test('movement detector smooths speed before reporting activity', () {
+    final detector = MovementDetector();
+    final timestamp = DateTime.utc(2026, 11, 18);
+
+    detector.addSpeed(7.5, timestamp: timestamp);
+    final driving = detector.addSpeed(
+      7.5,
+      timestamp: timestamp.add(const Duration(seconds: 2)),
+    );
+    final ignoredNoise = detector.addSpeed(
+      90,
+      timestamp: timestamp.add(const Duration(seconds: 4)),
+    );
+
+    expect(driving.mode, MovementMode.driving);
+    expect(driving.speedKmh, closeTo(27, 0.1));
+    expect(ignoredNoise.mode, MovementMode.driving);
+
+    final walkingDetector = MovementDetector();
+    walkingDetector.addSpeed(1.4, timestamp: timestamp);
+    final walking = walkingDetector.addSpeed(
+      1.4,
+      timestamp: timestamp.add(const Duration(seconds: 2)),
+    );
+    expect(walking.mode, MovementMode.walking);
   });
 
   test('phone-off GPS gaps break traces and are excluded from distance', () {
@@ -164,12 +375,94 @@ void main() {
     expect(trip.points.map((point) => point.segmentStart), [true, false, true]);
   });
 
+  test('trip recording rejects inaccurate jitter and impossible GPS jumps', () {
+    final startTime = DateTime.utc(2026, 10, 18, 10);
+    final positions = [
+      _gpsPosition(41.3, 69.2, startTime),
+      _gpsPosition(
+        41.300002,
+        69.2,
+        startTime.add(const Duration(seconds: 2)),
+        accuracy: 25,
+      ),
+      _gpsPosition(
+        41.5,
+        69.5,
+        startTime.add(const Duration(seconds: 4)),
+      ),
+      _gpsPosition(
+        41.3002,
+        69.2,
+        startTime.add(const Duration(seconds: 10)),
+      ),
+    ];
+
+    final trip = TripService().recordTripFromPositions(positions)!;
+    final expectedDistance = Geolocator.distanceBetween(
+      positions.first.latitude,
+      positions.first.longitude,
+      positions.last.latitude,
+      positions.last.longitude,
+    );
+
+    expect(trip.points, hasLength(2));
+    expect(trip.distanceMeters, closeTo(expectedDistance, 0.1));
+    expect(trip.movingSeconds, 10);
+  });
+
   test('profile refresh payload leaves saved settings untouched', () {
     final payload = FirestoreService.userProfileUpdateData(
       const AuthUser(uid: 'alex-id', email: 'alex@example.com'),
     );
 
     expect(payload, isNot(contains('settings')));
+  });
+
+  test('automatic tracking preference survives settings serialization', () {
+    final settings = UserSettings.fromMap(
+      const UserSettings(automaticTracking: true).toMap(),
+    );
+
+    expect(settings.automaticTracking, isTrue);
+    expect(
+      const UserSettings().copyWith(automaticTracking: true).automaticTracking,
+      isTrue,
+    );
+    expect(
+      UserSettings.fromMap(const {'trackingEnabled': true}).automaticTracking,
+      isFalse,
+    );
+  });
+
+  testWidgets('automatic tracking starts on launch and pause disables it', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final authService = _FakeAuthService(
+      initialUser: const AuthUser(uid: 'alex-id', email: 'alex@example.com'),
+    );
+    final locationService = _FakeLocationService();
+    final firestoreService = _AutomaticTrackingFirestoreService();
+
+    await tester.pumpWidget(BeaconApp(
+      authService: authService,
+      locationService: locationService,
+      firestoreService: firestoreService,
+      trackingNotificationsEnabled: false,
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+
+    expect(locationService.startCalls, 1);
+    expect(find.text('TRACKING LIVE'), findsOneWidget);
+
+    await tester.tap(find.text('Pause trip'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('TRACKING PAUSED'), findsOneWidget);
+    expect(firestoreService.savedSettings.last.automaticTracking, isFalse);
+    await authService.dispose();
   });
 
   testWidgets('tracking toggle can be driven by a real location service', (
@@ -184,6 +477,7 @@ void main() {
       BeaconApp(
         authService: authService,
         locationService: locationService,
+        trackingNotificationsEnabled: false,
       ),
     );
     await tester.pumpAndSettle();
@@ -209,6 +503,7 @@ void main() {
     await tester.pumpWidget(BeaconApp(
       authService: authService,
       locationService: locationService,
+      trackingNotificationsEnabled: false,
     ));
     await tester.pumpAndSettle();
 
@@ -246,6 +541,7 @@ void main() {
       authService: authService,
       locationService: _FakeLocationService(),
       firestoreService: firestoreService,
+      trackingNotificationsEnabled: false,
     ));
     await tester.pumpAndSettle();
 
@@ -325,7 +621,11 @@ void main() {
     );
     final locationService = _FakeLocationService();
     await tester.pumpWidget(
-      BeaconApp(authService: authService, locationService: locationService),
+      BeaconApp(
+        authService: authService,
+        locationService: locationService,
+        trackingNotificationsEnabled: false,
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -341,6 +641,44 @@ void main() {
     await tester.tap(find.text('Insights'));
     await tester.pumpAndSettle();
     expect(find.text('Your insights'), findsOneWidget);
+    await authService.dispose();
+  });
+
+  testWidgets('cached theme appears before Firestore settings load', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'beacon.themePreset.alex-id': 'winter',
+    });
+    final authService = _FakeAuthService(
+      initialUser: const AuthUser(uid: 'alex-id', email: 'alex@example.com'),
+    );
+    final firestoreService = _PendingSettingsFirestoreService();
+
+    await tester.pumpWidget(BeaconApp(
+      authService: authService,
+      firestoreService: firestoreService,
+      trackingNotificationsEnabled: false,
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+
+    final theme = Theme.of(tester.element(find.text('TRACKING PAUSED')));
+    expect(
+      theme.extension<BeaconThemeTokens>()?.preset,
+      BeaconThemePreset.winter,
+    );
+
+    firestoreService.completeSettings(const UserSettings(
+      themePreset: BeaconThemePreset.spring,
+    ));
+    await tester.pumpAndSettle();
+    final updatedTheme = Theme.of(tester.element(find.text('TRACKING PAUSED')));
+    expect(
+      updatedTheme.extension<BeaconThemeTokens>()?.preset,
+      BeaconThemePreset.spring,
+    );
     await authService.dispose();
   });
 
@@ -540,13 +878,17 @@ void main() {
       home: Scaffold(body: InsightsPage(tripService: tripService)),
     ));
     await tester.pumpAndSettle();
-
     expect(find.text('2.5'), findsOneWidget);
     expect(find.text('No previous period data to compare yet'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+
     expect(find.text('12% more than the previous period'), findsNothing);
     expect(find.textContaining('You covered 2.5 km across 1 trip'),
         findsOneWidget);
 
+    await tester.drag(find.byType(ListView), const Offset(0, 600));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Month'));
     await tester.pumpAndSettle();
     expect(find.text('MONTHLY DISTANCE'), findsOneWidget);
@@ -771,10 +1113,13 @@ void main() {
         userId: 'user-1',
         currentUser: const AuthUser(uid: 'user-1', email: 'owner@example.com'),
         firestoreService: firestoreService,
+        locationService: _FakeLocationService(),
       ),
     ));
     await tester.pumpAndSettle();
 
+    expect(find.text('YOUR MOVEMENT'), findsOneWidget);
+    expect(find.text('Tracking is paused'), findsOneWidget);
     expect(find.text('Maya R. needs help'), findsOneWidget);
     expect(find.text('41.30000, 69.20000'), findsOneWidget);
 
@@ -965,6 +1310,8 @@ void main() {
           currentUser:
               const AuthUser(uid: 'user-1', email: 'owner@example.com'),
           firestoreService: firestoreService,
+          locationService: _FakeLocationService(),
+          initialInvitations: const [invitation],
         ),
       ),
     );
@@ -1125,6 +1472,10 @@ class _FakeLocationService extends LocationService {
   bool get trackingEnabled => _trackingEnabled;
 
   @override
+  Future<bool> requestTrackingPermission({bool background = false}) async =>
+      true;
+
+  @override
   double get trackedDistanceMeters => _hasActiveTrip ? 1234 : 0;
 
   @override
@@ -1188,6 +1539,34 @@ class _DelayedSettingsFirestoreService extends FirestoreService {
   void finishSaves() {
     if (!_saveCompleter.isCompleted) _saveCompleter.complete();
   }
+}
+
+class _AutomaticTrackingFirestoreService extends FirestoreService {
+  final List<UserSettings> savedSettings = [];
+
+  @override
+  Future<UserSettings> fetchUserSettings(String uid) async =>
+      const UserSettings(automaticTracking: true);
+
+  @override
+  Stream<List<TripEntry>> watchTrips(String uid) => Stream.value(const []);
+
+  @override
+  Future<void> saveUserSettings(String uid, UserSettings settings) async {
+    savedSettings.add(settings);
+  }
+}
+
+class _PendingSettingsFirestoreService extends FirestoreService {
+  final Completer<UserSettings> _settings = Completer<UserSettings>();
+
+  @override
+  Future<UserSettings> fetchUserSettings(String uid) => _settings.future;
+
+  @override
+  Stream<List<TripEntry>> watchTrips(String uid) => Stream.value(const []);
+
+  void completeSettings(UserSettings settings) => _settings.complete(settings);
 }
 
 class _FakeAuthService implements AuthService {
