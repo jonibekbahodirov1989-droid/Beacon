@@ -323,26 +323,26 @@ class HomePage extends StatelessWidget {
             ),
           ],
         ),
-          if (placeTotals.isNotEmpty) ...[
-            const SizedBox(height: 17),
-            const Text(
-              'Place time today',
-              style: TextStyle(
-                color: BeaconColors.ink,
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-              ),
+        if (placeTotals.isNotEmpty) ...[
+          const SizedBox(height: 17),
+          const Text(
+            'Place time today',
+            style: TextStyle(
+              color: BeaconColors.ink,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
             ),
-            const SizedBox(height: 9),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final entry in placeTotals.entries)
-                  _PlaceTimeChip(category: entry.key, seconds: entry.value),
-              ],
-            ),
-          ],
+          ),
+          const SizedBox(height: 9),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final entry in placeTotals.entries)
+                _PlaceTimeChip(category: entry.key, seconds: entry.value),
+            ],
+          ),
+        ],
         const SizedBox(height: 25),
         Row(
           children: [
@@ -515,7 +515,9 @@ class _TrackingPanel extends StatelessWidget {
         ? DateTime.now().difference(trackingStartedAt!)
         : trackingDuration;
     final statusLabel = trackingEnabled ? 'TRACKING LIVE' : 'TRACKING PAUSED';
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 360),
+      curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: trackingEnabled ? BeaconColors.ink : BeaconColors.forest,
         borderRadius: BorderRadius.circular(10),
@@ -537,14 +539,26 @@ class _TrackingPanel extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      trackingEnabled
-                          ? Icons.radar_rounded
-                          : Icons.pause_circle_outline_rounded,
-                      size: 14,
-                      color: trackingEnabled
-                          ? BeaconColors.lime
-                          : const Color(0xFFD8E1DB),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 360),
+                      switchInCurve: Curves.easeOutBack,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: ScaleTransition(
+                          scale: animation,
+                          child: child,
+                        ),
+                      ),
+                      child: Icon(
+                        key: ValueKey(trackingEnabled),
+                        trackingEnabled
+                            ? Icons.radar_rounded
+                            : Icons.pause_circle_outline_rounded,
+                        size: 14,
+                        color: trackingEnabled
+                            ? BeaconColors.lime
+                            : const Color(0xFFD8E1DB),
+                      ),
                     ),
                     const SizedBox(width: 5),
                     Text(
