@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import '../services/trip_service.dart';
 import '../theme/beacon_theme.dart';
+import '../widgets/animated_metric.dart';
 import '../widgets/beacon_widgets.dart';
 
 class InsightsPage extends StatefulWidget {
@@ -316,13 +317,16 @@ class _InsightsPageState extends State<InsightsPage> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    totalDistance.toStringAsFixed(1),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 42,
-                      height: 1,
-                      fontWeight: FontWeight.w800,
+                  AnimatedMetricSwitcher(
+                    child: Text(
+                      totalDistance.toStringAsFixed(1),
+                      key: ValueKey<String>(totalDistance.toStringAsFixed(1)),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 42,
+                        height: 1,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),

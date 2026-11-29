@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/trip_service.dart';
 import '../theme/beacon_theme.dart';
+import '../widgets/pulse_animator.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({
@@ -123,18 +124,20 @@ class HomePage extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: BeaconColors.ink,
-                            borderRadius: BorderRadius.all(Radius.circular(8)),
-                          ),
-                          child: SizedBox(
-                            width: 36,
-                            height: 36,
-                            child: Icon(
-                              Icons.radar,
-                              color: BeaconColors.lime,
-                              size: 21,
+                        PulseAnimator(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: BeaconColors.ink,
+                              borderRadius: BorderRadius.all(Radius.circular(8)),
+                            ),
+                            child: SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: Icon(
+                                Icons.radar,
+                                color: BeaconColors.lime,
+                                size: 21,
+                              ),
                             ),
                           ),
                         ),

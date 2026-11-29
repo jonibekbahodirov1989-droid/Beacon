@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/trip_service.dart';
 import '../theme/beacon_theme.dart';
+import '../widgets/animated_metric.dart';
 import '../widgets/beacon_widgets.dart';
 
 class ActivityPage extends StatefulWidget {
@@ -634,14 +635,17 @@ class _TripMetric extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: color,
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
+          AnimatedMetricSwitcher(
+            child: Text(
+              value,
+              key: ValueKey<String>(value),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
           const SizedBox(height: 4),
@@ -744,14 +748,17 @@ class _HistoryMetric extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Icon(icon, size: 18, color: color),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: BeaconColors.ink,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
+          AnimatedMetricSwitcher(
+            child: Text(
+              value,
+              key: ValueKey<String>(value),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: BeaconColors.ink,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
           Text(

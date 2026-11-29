@@ -12,6 +12,7 @@ import '../services/firestore_service.dart';
 import '../services/location_service.dart';
 import '../services/trip_service.dart';
 import '../theme/beacon_theme.dart';
+import '../widgets/bouncing_widget.dart';
 import '../widgets/beacon_widgets.dart';
 
 class FamilyPage extends StatefulWidget {
@@ -299,16 +300,21 @@ class _FamilyPageState extends State<FamilyPage> {
                 ],
               ),
             ),
-            OutlinedButton.icon(
+            BouncingWidget(
               onPressed: _inviteMember,
-              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-              label: const Text('Invite'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: BeaconColors.ink,
-                side: const BorderSide(color: BeaconColors.line),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+              child: IgnorePointer(
+                child: OutlinedButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                  label: const Text('Invite'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: BeaconColors.ink,
+                    side: const BorderSide(color: BeaconColors.line),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -662,18 +668,23 @@ class _FamilyPageState extends State<FamilyPage> {
                       }),
                     ],
                   const Divider(height: 16, color: BeaconColors.line),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.tonalIcon(
-                      onPressed: _addSafePlace,
-                      icon: const Icon(Icons.add_location_alt_outlined),
-                      label: const Text('Add a safe place'),
-                      style: FilledButton.styleFrom(
-                        foregroundColor: BeaconColors.forest,
-                        backgroundColor: const Color(0xFFE7F1DE),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                  BouncingWidget(
+                    onPressed: _addSafePlace,
+                    child: IgnorePointer(
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () {},
+                          icon: const Icon(Icons.add_location_alt_outlined),
+                          label: const Text('Add a safe place'),
+                          style: FilledButton.styleFrom(
+                            foregroundColor: BeaconColors.forest,
+                            backgroundColor: const Color(0xFFE7F1DE),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
                         ),
                       ),
                     ),
