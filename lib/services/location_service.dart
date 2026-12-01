@@ -177,7 +177,15 @@ class LocationService {
     _trackingResumedAt = DateTime.now();
     _subscription = _geolocator
         .getPositionStream(locationSettings: _trackingLocationSettings)
-        .listen(_recordPosition);
+        .listen(
+          _recordPosition,
+          onError: (Object error) {
+            // Location services can be switched off or revoked mid-trip.
+            // Keep the trip and let later fixes resume the trace.
+            debugPrint('Location stream error: $error');
+            _nextPositionStartsSegment = true;
+          },
+        );
     unawaited(_requestInitialPosition());
   }
 

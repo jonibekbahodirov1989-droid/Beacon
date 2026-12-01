@@ -35,6 +35,7 @@ class _ProfilePageState extends State<ProfilePage> {
       : _profileName[0].toUpperCase();
 
   void _showMessage(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
@@ -45,7 +46,8 @@ class _ProfilePageState extends State<ProfilePage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Edit display name'),
-        content: TextField(
+        content: TextFormField(
+          initialValue: editedName,
           autofocus: true,
           maxLength: 60,
           textCapitalization: TextCapitalization.words,
@@ -54,7 +56,7 @@ class _ProfilePageState extends State<ProfilePage> {
             labelText: 'Display name',
             border: OutlineInputBorder(),
           ),
-          onSubmitted: (value) => Navigator.pop(context, value.trim()),
+          onFieldSubmitted: (value) => Navigator.pop(context, value.trim()),
         ),
         actions: [
           TextButton(

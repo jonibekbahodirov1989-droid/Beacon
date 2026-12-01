@@ -125,10 +125,12 @@ class ChatConversation {
   final DateTime? lastMessageAt;
   final Map<String, DateTime?> lastReadAt;
 
-  Map<String, dynamic> otherProfile(String currentUid) =>
-      participantProfiles.entries
-          .firstWhere((entry) => entry.key != currentUid)
-          .value;
+  Map<String, dynamic> otherProfile(String currentUid) {
+    for (final entry in participantProfiles.entries) {
+      if (entry.key != currentUid) return entry.value;
+    }
+    return const <String, dynamic>{};
+  }
 
   bool hasUnreadFor(String uid) {
     if (lastSenderUid.isEmpty ||
@@ -1018,8 +1020,11 @@ class FirestoreService {
         'status': 'accepted',
         'respondedAt': FieldValue.serverTimestamp(),
       });
-      final fromUid = data['fromUid'] as String;
-      final toUid = data['toUid'] as String;
+      final fromUid = data['fromUid'] as String? ?? '';
+      final toUid = data['toUid'] as String? ?? '';
+      if (fromUid.isEmpty || toUid.isEmpty) {
+        throw StateError('This family request is invalid.');
+      }
       final connectionRef = firestore
           .collection('familyConnections')
           .doc(_connectionId(fromUid, toUid));
@@ -1028,13 +1033,13 @@ class FirestoreService {
         'members': [
           {
             'uid': fromUid,
-            'displayName': data['fromName'] as String,
-            'email': data['fromEmail'] as String,
+            'displayName': data['fromName'] as String? ?? '',
+            'email': data['fromEmail'] as String? ?? '',
           },
           {
             'uid': toUid,
-            'displayName': data['toName'] as String,
-            'email': data['toEmail'] as String,
+            'displayName': data['toName'] as String? ?? '',
+            'email': data['toEmail'] as String? ?? '',
           },
         ],
         'locations': <String, dynamic>{},

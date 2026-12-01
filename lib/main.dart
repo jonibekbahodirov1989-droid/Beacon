@@ -77,7 +77,7 @@ class _BeaconAppState extends State<BeaconApp> {
   }
 }
 
-class _SessionGate extends StatelessWidget {
+class _SessionGate extends StatefulWidget {
   const _SessionGate({
     required this.authService,
     required this.locationService,
@@ -95,7 +95,33 @@ class _SessionGate extends StatelessWidget {
   final ValueChanged<BeaconThemePreset> onThemeChanged;
 
   @override
+  State<_SessionGate> createState() => _SessionGateState();
+}
+
+class _SessionGateState extends State<_SessionGate> {
+  String? _savedProfileSignature;
+
+  // Only write the profile when something it stores has changed, not on
+  // every rebuild (theme changes, token refreshes, etc.).
+  void _saveProfileIfChanged(AuthUser user) {
+    final signature = [
+      user.uid,
+      user.email,
+      user.displayName ?? '',
+      user.photoUrl ?? '',
+      user.emailVerified,
+      user.provider,
+    ].join('|');
+    if (signature == _savedProfileSignature) return;
+    _savedProfileSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.firestoreService.saveUserProfile(user);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final authService = widget.authService;
     return StreamBuilder<AuthUser?>(
       stream: authService.authStateChanges,
       initialData: authService.currentUser,
@@ -113,6 +139,7 @@ class _SessionGate extends StatelessWidget {
 
         final user = snapshot.data;
         if (user == null) {
+          _savedProfileSignature = null;
           return LoginPage(
             onSignIn: authService.signIn,
             onGoogleSignIn: authService.signInWithGoogle,
@@ -121,19 +148,17 @@ class _SessionGate extends StatelessWidget {
           );
         }
 
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          firestoreService.saveUserProfile(user);
-        });
+        _saveProfileIfChanged(user);
 
         return BeaconShell(
           key: ValueKey(user.uid),
           user: user,
           authService: authService,
-          locationService: locationService,
-          tripService: tripService,
-          firestoreService: firestoreService,
-          themePreset: themePreset,
-          onThemeChanged: onThemeChanged,
+          locationService: widget.locationService,
+          tripService: widget.tripService,
+          firestoreService: widget.firestoreService,
+          themePreset: widget.themePreset,
+          onThemeChanged: widget.onThemeChanged,
         );
       },
     );

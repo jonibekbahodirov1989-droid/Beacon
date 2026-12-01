@@ -239,21 +239,26 @@ class TripService {
 
     final explicitSegmentStarts = segmentStartIndices.toSet();
     final validPositions = <({Position position, bool segmentStart})>[];
+    // A segment start that lands on a dropped sample carries over to the
+    // next kept sample, so a tracking gap is never bridged with a line.
+    var pendingSegmentStart = false;
     for (var index = 0; index < positions.length; index++) {
       final position = positions[index];
+      if (explicitSegmentStarts.contains(index)) pendingSegmentStart = true;
       if (!_isValidPosition(position)) continue;
       if (validPositions.isEmpty) {
         validPositions.add((position: position, segmentStart: true));
+        pendingSegmentStart = false;
         continue;
       }
 
       final previous = validPositions.last.position;
       final gap = position.timestamp.difference(previous.timestamp);
-      if (!explicitSegmentStarts.contains(index) && gap <= Duration.zero) {
+      if (!pendingSegmentStart && gap <= Duration.zero) {
         continue;
       }
-      final startsSegment = explicitSegmentStarts.contains(index) ||
-          gap > maximumContinuousSampleGap;
+      final startsSegment =
+          pendingSegmentStart || gap > maximumContinuousSampleGap;
       if (!startsSegment) {
         if (!isPlausibleMovement(previous, position) ||
             !isReliableDisplacement(previous, position)) {
@@ -261,6 +266,7 @@ class TripService {
         }
       }
       validPositions.add((position: position, segmentStart: startsSegment));
+      pendingSegmentStart = false;
     }
     if (validPositions.isEmpty) return null;
     if (validPositions.length < 2) {

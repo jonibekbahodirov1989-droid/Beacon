@@ -600,13 +600,15 @@ class _BeaconShellState extends State<BeaconShell> {
         }
         return;
       }
-      if (!started && mounted) {
+      if (!started) {
         await TrackingForegroundService.stop();
-        messenger?.showSnackBar(
-          const SnackBar(
-              content:
-                  Text('Location permission is required to track movement.')),
-        );
+        if (mounted) {
+          messenger?.showSnackBar(
+            const SnackBar(
+                content: Text(
+                    'Location permission is required to track movement.')),
+          );
+        }
         return;
       }
       if (isNewSession) _tripSafePlaceSeconds.clear();
