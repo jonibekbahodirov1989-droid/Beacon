@@ -11,6 +11,7 @@ import '../services/firestore_service.dart';
 import '../services/location_service.dart';
 import '../services/trip_service.dart';
 import '../theme/beacon_theme.dart';
+import '../widgets/pulse_animator.dart';
 
 enum _MapMode { live, heatmap }
 
@@ -379,12 +380,14 @@ class _MapPageState extends State<MapPage> {
           width: 210,
           height: 96,
           alignment: Alignment.center,
-          child: _CurrentLocationMarker(
-            status: widget.locationService.movementStatus.value,
-            trackingEnabled: widget.trackingEnabled,
-            placeName: widget.activePlaceVisit?.placeName,
-            placeDurationSeconds:
-                widget.activePlaceVisit?.durationSeconds ?? 0,
+          child: PulseAnimator(
+            child: _CurrentLocationMarker(
+              status: widget.locationService.movementStatus.value,
+              trackingEnabled: widget.trackingEnabled,
+              placeName: widget.activePlaceVisit?.placeName,
+              placeDurationSeconds:
+                  widget.activePlaceVisit?.durationSeconds ?? 0,
+            ),
           ),
         ),
       );

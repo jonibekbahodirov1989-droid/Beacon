@@ -897,6 +897,47 @@ void main() {
     expect(find.text('YEARLY DISTANCE'), findsOneWidget);
   });
 
+  testWidgets('monthly insight chart groups trips into seven-day ranges', (
+    WidgetTester tester,
+  ) async {
+    final now = DateTime.now();
+    final tripService = TripService()
+      ..addTrip(TripEntry(
+        id: 'first-week-trip',
+        startedAt: DateTime(now.year, now.month, 7, 9),
+        endedAt: DateTime(now.year, now.month, 7, 9, 20),
+        points: const [TripLocation(latitude: 1, longitude: 1)],
+        distanceMeters: 1000,
+        averageSpeedKmh: 3,
+      ))
+      ..addTrip(TripEntry(
+        id: 'second-week-trip',
+        startedAt: DateTime(now.year, now.month, 8, 9),
+        endedAt: DateTime(now.year, now.month, 8, 9, 20),
+        points: const [TripLocation(latitude: 2, longitude: 2)],
+        distanceMeters: 2500,
+        averageSpeedKmh: 7.5,
+      ));
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: InsightsPage(tripService: tripService)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Month'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1-7'), findsOneWidget);
+    expect(find.text('8-14'), findsOneWidget);
+    final firstWeekBar = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('insights-distance-bar-0')),
+    );
+    final secondWeekBar = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('insights-distance-bar-1')),
+    );
+    expect(firstWeekBar.constraints!.maxHeight, closeTo(33.6, 0.1));
+    expect(secondWeekBar.constraints!.maxHeight, closeTo(72, 0.1));
+  });
+
   testWidgets('Today metrics are calculated from real trip data', (
     WidgetTester tester,
   ) async {

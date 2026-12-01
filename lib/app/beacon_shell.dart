@@ -1240,7 +1240,25 @@ class _BeaconShellState extends State<BeaconShell> {
               body: SafeArea(
                 top: _selectedIndex != 2,
                 bottom: _selectedIndex != 2,
-                child: IndexedStack(index: _selectedIndex, children: pages),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  transitionBuilder: (Widget child, Animation<double> animation) {
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0.0, 0.05),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: KeyedSubtree(
+                    key: ValueKey<int>(_selectedIndex),
+                    child: pages[_selectedIndex],
+                  ),
+                ),
               ),
               bottomNavigationBar: SafeArea(
                 minimum: const EdgeInsets.fromLTRB(14, 0, 14, 10),

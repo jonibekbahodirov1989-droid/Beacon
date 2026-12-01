@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import '../services/trip_service.dart';
 import '../theme/beacon_theme.dart';
+import '../widgets/animated_metric.dart';
 import '../widgets/beacon_widgets.dart';
 
 class InsightsPage extends StatefulWidget {
@@ -107,20 +108,26 @@ class _InsightsPageState extends State<InsightsPage> {
     final start = _periodStart(now);
     final end = _periodEnd(now);
     final bucketCount = switch (_period) {
-      'Month' => 5,
+      'Month' => (DateTime(now.year, now.month + 1, 0).day + 6) ~/ 7,
       'Year' => 12,
       _ => 7,
     };
     final periodDays = end.difference(start).inDays;
     return List.generate(bucketCount, (index) {
-      final bucketStart = _period == 'Year'
-          ? DateTime(start.year, index + 1)
-          : start
-              .add(Duration(days: (periodDays * index / bucketCount).floor()));
-      final bucketEnd = _period == 'Year'
-          ? DateTime(start.year, index + 2)
-          : start.add(
-              Duration(days: (periodDays * (index + 1) / bucketCount).floor()));
+      final bucketStart = switch (_period) {
+        'Year' => DateTime(start.year, index + 1),
+        'Month' => start.add(Duration(days: index * 7)),
+        _ =>
+          start.add(Duration(days: (periodDays * index / bucketCount).floor())),
+      };
+      final bucketEnd = switch (_period) {
+        'Year' => DateTime(start.year, index + 2),
+        'Month' => bucketStart.add(const Duration(days: 7)).isBefore(end)
+            ? bucketStart.add(const Duration(days: 7))
+            : end,
+        _ => start.add(
+            Duration(days: (periodDays * (index + 1) / bucketCount).floor())),
+      };
       final liveDistance = liveStartedAt != null &&
               !liveStartedAt.isBefore(bucketStart) &&
               liveStartedAt.isBefore(bucketEnd)
@@ -132,7 +139,13 @@ class _InsightsPageState extends State<InsightsPage> {
 
   List<String> _chartLabels(DateTime now) {
     return switch (_period) {
-      'Month' => const ['1', '2', '3', '4', '5'],
+      'Month' => List.generate(
+            (DateTime(now.year, now.month + 1, 0).day + 6) ~/ 7, (index) {
+          final firstDay = index * 7 + 1;
+          final lastDay =
+              math.min(firstDay + 6, DateTime(now.year, now.month + 1, 0).day);
+          return '$firstDay-$lastDay';
+        }),
       'Year' => const [
           'J',
           'F',
@@ -304,13 +317,16 @@ class _InsightsPageState extends State<InsightsPage> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    totalDistance.toStringAsFixed(1),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 42,
-                      height: 1,
-                      fontWeight: FontWeight.w800,
+                  AnimatedMetricSwitcher(
+                    child: Text(
+                      totalDistance.toStringAsFixed(1),
+                      key: ValueKey<String>(totalDistance.toStringAsFixed(1)),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 42,
+                        height: 1,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -883,15 +899,22 @@ class _DistanceChart extends StatelessWidget {
                   Expanded(
                     child: Align(
                       alignment: Alignment.bottomCenter,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 240),
-                        height:
-                            maximum == 0 ? 3 : 8 + values[index] / maximum * 64,
-                        width: 18,
-                        decoration: BoxDecoration(
-                          color: _chartBarColor(index, values[index], maximum),
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(5),
+                      child: Tooltip(
+                        message:
+                            '${labels[index]} · ${values[index].toStringAsFixed(1)} km',
+                        child: AnimatedContainer(
+                          key: ValueKey('insights-distance-bar-$index'),
+                          duration: const Duration(milliseconds: 240),
+                          height: maximum == 0
+                              ? 3
+                              : 8 + values[index] / maximum * 64,
+                          width: 18,
+                          decoration: BoxDecoration(
+                            color:
+                                _chartBarColor(index, values[index], maximum),
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(5),
+                            ),
                           ),
                         ),
                       ),
