@@ -50,6 +50,20 @@ Position _gpsPosition(
     );
 
 void main() {
+  // Run widget tests with the platform "reduce motion" setting on so
+  // decorative, endlessly repeating animations don't block pumpAndSettle.
+  setUp(() {
+    TestWidgetsFlutterBinding.ensureInitialized()
+            .platformDispatcher
+            .accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+  });
+  tearDown(() {
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .clearAccessibilityFeaturesTestValue();
+  });
+
   test('safe place radius includes nearby GPS fixes and names trips', () {
     const place = SafePlace(
       id: 'home',
@@ -589,9 +603,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    await tester.scrollUntilVisible(
+      find.text('Log out'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Log out').last);
     await tester.tap(find.text('Log out').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Log out').last);

@@ -1242,24 +1242,11 @@ class _BeaconShellState extends State<BeaconShell> {
               body: SafeArea(
                 top: _selectedIndex != 2,
                 bottom: _selectedIndex != 2,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  transitionBuilder: (Widget child, Animation<double> animation) {
-                    return FadeTransition(
-                      opacity: animation,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0.0, 0.05),
-                          end: Offset.zero,
-                        ).animate(animation),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: KeyedSubtree(
-                    key: ValueKey<int>(_selectedIndex),
-                    child: pages[_selectedIndex],
-                  ),
+                // IndexedStack keeps every tab alive (map, live listeners,
+                // scroll positions); _TabTransition only animates the switch.
+                child: _TabTransition(
+                  index: _selectedIndex,
+                  child: IndexedStack(index: _selectedIndex, children: pages),
                 ),
               ),
               bottomNavigationBar: SafeArea(
@@ -1351,6 +1338,58 @@ class _SelectedNavIcon extends StatelessWidget {
       key: const ValueKey('selected-nav-icon'),
       size: 22,
       color: color,
+    );
+  }
+}
+
+/// Fades and slides [child] in whenever [index] changes, without rebuilding
+/// or replacing [child] (so the IndexedStack underneath keeps tab state).
+class _TabTransition extends StatefulWidget {
+  const _TabTransition({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_TabTransition> createState() => _TabTransitionState();
+}
+
+class _TabTransitionState extends State<_TabTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+    value: 1,
+  );
+  late final Animation<double> _curve =
+      CurvedAnimation(parent: _controller, curve: Curves.easeOut);
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, 0.05),
+    end: Offset.zero,
+  ).animate(_curve);
+
+  @override
+  void didUpdateWidget(covariant _TabTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index == oldWidget.index) return;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _controller.value = 1;
+    } else {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _curve,
+      child: SlideTransition(position: _slide, child: widget.child),
     );
   }
 }
